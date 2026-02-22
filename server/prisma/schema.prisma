@@ -1,0 +1,291 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id              String   @id @default(cuid())
+  name            String
+  email           String   @unique
+  passwordHash    String
+  avatar          String   @default("")
+  status          String   @default("offline") // online, away, offline
+  role            String   // Super Admin, Admin, Manager, etc.
+  designation     String   @default("")
+  department      String   @default("")
+  governanceLevel Int?    @default(5) // 1=Executive, 2=Dept Head, 3=PM, 4=Team Lead, 5=Execution, 6=HR
+  reportingToId   String?
+  payroll_type    String?  // e.g. 'Chhattisgarh Infotech Promotion Society (CHiPS)' or 'M/s RAMTeCH Software Solution Pvt. Ltd.'
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  reportingTo   User?    @relation("ReportsTo", fields: [reportingToId], references: [id], onDelete: SetNull)
+  reports       User[]   @relation("ReportsTo")
+
+  tasksAssigned   Task[]          @relation("Assignee")
+  comments        Comment[]
+  messages        Message[]
+  attendance      AttendanceRecord[]
+  leaveRequests   LeaveRequest[]
+}
+
+model Tag {
+  id    String @id @default(cuid())
+  name  String @unique
+  color String @default("#6B7280")
+}
+
+model Project {
+  id            String   @id @default(cuid())
+  name          String
+  description   String   @default("")
+  deliveryModel String   @default("Agile") // Waterfall, Agile, Hybrid
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  tasks   Task[]
+  columns KanbanColumn[]
+  sprints Sprint[]
+  phases  Phase[]
+}
+
+model Phase {
+  id          String   @id @default(cuid())
+  name        String   // Initiation, Requirement, Design, Development, Testing/UAT, Deployment, Maintenance
+  sequence    Int      @default(0)
+  startDate   String?
+  endDate     String?
+  projectId   String
+  project     Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  gates      PhaseGate[]
+  tasks      Task[]
+}
+
+model PhaseGate {
+  id          String   @id @default(cuid())
+  phaseId     String
+  phase       Phase    @relation(fields: [phaseId], references: [id], onDelete: Cascade)
+  status      String   @default("Pending") // Pending, Under Review, Approved, Rejected
+  submittedById String?
+  submittedAt DateTime?
+  reviewedById  String?
+  reviewedAt    DateTime?
+  reviewComment String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+}
+
+model Task {
+  id           String   @id @default(cuid())
+  title        String
+  description  String   @default("")
+  taskType     String   @default("Task") // Task, Story, Bug, Epic, Change Request, Incident, Support, Phase Gate
+  status       String   @default("To Do")
+  priority     String   @default("Medium")
+  dueDate      String
+  department   String?  @default("")
+  tags         String   @default("[]") // JSON array of tag names
+  timeSpent    Int      @default(0) // minutes
+  storyPoints  Int?     // For velocity/sprints
+  blockedByIds String   @default("[]") // JSON array of task IDs
+  assigneeId   String?
+  projectId    String?
+  sprintId     String?
+  phaseId     String?
+  assignee     User?    @relation("Assignee", fields: [assigneeId], references: [id], onDelete: SetNull)
+  project      Project? @relation(fields: [projectId], references: [id], onDelete: SetNull)
+  sprint       Sprint?  @relation(fields: [sprintId], references: [id], onDelete: SetNull)
+  phase        Phase?   @relation(fields: [phaseId], references: [id], onDelete: SetNull)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  subtasks    Subtask[]
+  comments    Comment[]
+  attachments Attachment[]
+}
+
+model Sprint {
+  id          String   @id @default(cuid())
+  name        String
+  projectId   String
+  project     Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  startDate   String
+  endDate     String
+  status      String   @default("planned") // planned, active, completed
+  goal        String?  @default("")
+  tasks       Task[]
+}
+
+model Subtask {
+  id        String  @id @default(cuid())
+  title     String
+  completed Boolean @default(false)
+  taskId    String
+  task      Task    @relation(fields: [taskId], references: [id], onDelete: Cascade)
+}
+
+model Comment {
+  id        String   @id @default(cuid())
+  text      String
+  timestamp String
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  taskId    String
+  task      Task     @relation(fields: [taskId], references: [id], onDelete: Cascade)
+}
+
+model Attachment {
+  id     String @id @default(cuid())
+  type   String // image, file
+  url    String
+  name   String
+  size   String?
+  taskId String
+  task   Task   @relation(fields: [taskId], references: [id], onDelete: Cascade)
+}
+
+model Channel {
+  id      String   @id @default(cuid())
+  name    String
+  type    String   @default("group")
+  members String   @default("[]") // JSON array of user IDs
+}
+
+model Message {
+  id          String   @id @default(cuid())
+  text        String
+  timestamp   String
+  isAi        Boolean  @default(false)
+  channelId   String?
+  recipientId String?
+  userId      String
+  attachments String   @default("[]") // JSON array of {type, url, name, size}
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model AttendanceRecord {
+  id        String   @id @default(cuid())
+  date      String
+  checkIn   String
+  checkOut  String?
+  duration  String?
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model LeaveRequest {
+  id            String    @id @default(cuid())
+  startDate     String
+  endDate       String
+  type          String
+  reason        String
+  duration      String    @default("full") // full, half, 2h
+  status        String    @default("Pending") // Pending, Approved, Rejected
+  userId        String
+  user          User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  reviewComment String?   // Comment when approving/rejecting
+  reviewedById  String?
+  reviewedAt    DateTime?
+}
+
+model Notification {
+  id          String   @id @default(cuid())
+  title       String
+  description String
+  time        String
+  read        Boolean  @default(false)
+  type        String   @default("info") // alert, success, info
+  userId      String?  // null = broadcast to all
+}
+
+model AuditLog {
+  id         String   @id @default(cuid())
+  action     String
+  userId     String   // Can be 'system' for system logs
+  userName   String
+  details    String
+  timestamp  String
+  entityType String
+  entityId   String?  // Task id, Leave id, User id, etc.
+  department String?  // User's department at time of action
+  oldValue   String?  // Previous value (JSON or text)
+  newValue   String?  // New value after change
+  ipAddress  String?  // Client IP for audit
+  module     String?  // Module: Task, Leave, Project, PhaseGate, etc.
+}
+
+model KanbanColumn {
+  id        String   @id @default(cuid())
+  title     String
+  color     String   @default("bg-gray-400")
+  text      String   @default("text-gray-700")
+  projectId String?
+  project   Project? @relation(fields: [projectId], references: [id], onDelete: Cascade)
+}
+
+model Incident {
+  id          String   @id @default(cuid())
+  title       String
+  description String   @default("")
+  status      String   @default("Reported") // Reported, Acknowledged, In Progress, Resolved, RCA Submitted, Closed
+  projectId   String?
+  slaBreach   Boolean  @default(false)
+  reportedById String?
+  reportedAt  DateTime @default(now())
+  resolvedAt  DateTime?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+}
+
+model ChangeRequest {
+  id              String   @id @default(cuid())
+  title           String
+  description     String   @default("")
+  status          String   @default("Submitted") // Submitted, Impact Analysis, Approved, Rejected, Planned, Implemented, Closed
+  budgetImpact   String?  // Budget impact note
+  timelineImpact String?  // Timeline impact note
+  projectId       String?
+  submittedById   String?
+  submittedAt     DateTime @default(now())
+  approvedById   String?
+  approvedAt     DateTime?
+  createdAt       DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+}
+
+model BudgetEscalation {
+  id          String   @id @default(cuid())
+  projectId   String?
+  amount      String   // Escalation amount/description
+  reason      String
+  status      String   @default("Pending") // Pending, Approved, Rejected
+  submittedById String?
+  submittedAt DateTime @default(now())
+  reviewedById String?
+  reviewedAt  DateTime?
+  reviewComment String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+}
+
+model VendorDeliverable {
+  id          String   @id @default(cuid())
+  title       String
+  description String   @default("")
+  projectId   String?
+  dueDate     String
+  status      String   @default("Pending") // Pending, Submitted, Accepted, Rejected
+  submittedAt DateTime?
+  reviewedById String?
+  reviewedAt  DateTime?
+  reviewComment String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+}
